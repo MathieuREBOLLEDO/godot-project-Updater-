@@ -37,5 +37,8 @@ foreach ($project in $Projects) {
         )
         [IO.File]::WriteAllLines($cfg, $lines)
     }
+    # Godot plugin addons/tools_check: "tools out of date" warning, enabled in project.godot.
+    . (Join-Path $src 'godot_plugin.ps1')
+    if (Install-ToolsCheck $PSScriptRoot $project) { Write-Host "  addons/tools_check installed and enabled" }
     Write-Host "Installed in $project" -ForegroundColor Green
 }

@@ -47,6 +47,11 @@ $script:Strings = @{
         err_no_remote      = 'No remote URL: paste the GitHub address of the project.'
         err_fetch          = 'the remote could not be reached (network, address or sign-in)'
         err_submodules     = 'some add-ons could not be installed'
+        step_addons        = 'Updating the add-ons only (the project itself is not touched)'
+        msg_offline        = 'GitHub could not be reached: add-ons compared with the last fetch'
+        msg_addon_updated  = '{0} updated to {1}'
+        msg_addon_blocked  = '{0} not updated: local changes in the add-on are in the way'
+        msg_addons_done    = 'Done: restart Godot to load the updated add-ons.'
     }
     fr = @{
         title              = 'Mise à jour du projet'
@@ -92,6 +97,11 @@ $script:Strings = @{
         err_no_remote      = "Pas d'adresse distante : colle l'adresse GitHub du projet."
         err_fetch          = "le dépôt distant est injoignable (réseau, adresse ou connexion)"
         err_submodules     = "certains add-ons n'ont pas pu être installés"
+        step_addons        = "Mise à jour des add-ons seulement (le projet lui-même n'est pas touché)"
+        msg_offline        = 'GitHub injoignable : add-ons comparés à la dernière récupération'
+        msg_addon_updated  = '{0} mis à jour en {1}'
+        msg_addon_blocked  = "{0} pas mis à jour : des changements locaux dans l'add-on bloquent"
+        msg_addons_done    = 'Terminé : relance Godot pour charger les add-ons mis à jour.'
     }
 }
 

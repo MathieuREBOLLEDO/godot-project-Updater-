@@ -20,6 +20,18 @@ What it does
   Name / email fields = git config --global.
 
 Without a window: UpdateProject.bat cli
+Add-ons only (the project itself untouched): UpdateProject.bat addons
+
+Tools out of date (Godot plugin addons/tools_check)
+- Installed and enabled in project.godot by install.ps1 (and kept up to
+  date by the self-update). At editor startup, in the background, it runs
+  updater.ps1 -Check: each add-on is compared with the commit the project
+  records on GitHub. Behind or missing: an orange "Tools out of date" button
+  in the toolbar; Godot works normally. Its "Update add-ons" button runs
+  UpdateProject.bat addons. An add-on on a branch of its own (being worked
+  on) is never reported.
+- updater.cfg: tools_check=false turns it off; tools_check_recheck_seconds
+  (300) delays the check when Godot gets the focus back.
 
 Self-update
 - At launch, the tool compares its installed commit (tools/updater/version.cfg,

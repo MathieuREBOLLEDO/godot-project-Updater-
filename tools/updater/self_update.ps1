@@ -39,6 +39,9 @@ function Update-Tool {
         Get-ChildItem (Join-Path $temp 'tools\updater') -Force |
             Where-Object { $_.Name -notin @('updater.cfg', 'version.cfg') } |
             Copy-Item -Destination $PSScriptRoot -Force
+        # The Godot plugin (addons/tools_check) follows the tool.
+        . (Join-Path $PSScriptRoot 'godot_plugin.ps1')
+        Install-ToolsCheck $temp $script:Root | Out-Null
         $v.commit = $head
         Save-ToolVersion $v
     } finally {

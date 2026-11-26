@@ -18,7 +18,7 @@ function Check([bool]$ok, [string]$label) {
 }
 
 # Fonctions de l'outil, dans l'ordre de updater.ps1 (sans la fenêtre).
-foreach ($file in 'strings', 'config', 'git_run', 'git_steps', 'self_update') { . (Join-Path $tool "$file.ps1") }
+foreach ($file in 'strings', 'config', 'git_run', 'git_steps', 'self_update', 'godot_plugin') { . (Join-Path $tool "$file.ps1") }
 $script:ConfigPath = Join-Path $temp 'updater.cfg'
 $script:VersionPath = Join-Path $temp 'version.cfg'
 $script:Lang = 'en'
@@ -146,6 +146,64 @@ try {
 	Check (($script:Logged | Where-Object { $_ -like 'good|*settings_menu*' }).Count -gt 0) "installation reported"
 	Run-Update $fresh | Out-Null
 	Check (($script:Logged | Where-Object { $_ -like 'bad|*' }).Count -eq 0) "second update: nothing to report"
+
+	Write-Host "`n-- tools out of date (Godot check) and add-ons only"
+	# Un outil publié : nouveau commit de l'addon, le jeu pointe dessus sur
+	# GitHub. Le poste qui n'a pas récupéré le voit, et « add-ons seulement »
+	# met l'addon à jour sans toucher au projet.
+	$script:Root = $fresh
+	$script:Logged.Clear()
+	Check ((Get-ToolsStatus | Where-Object Path -eq 'addons/settings_menu').State -eq 'ok') "add-on on the expected commit: ok"
+	Commit $addonAuthor 'plugin.cfg' '[plugin] v2'
+	G $addonAuthor push -q origin main | Out-Null
+	G (Join-Path $author 'addons\settings_menu') pull -q origin main | Out-Null
+	G $author add 'addons/settings_menu' | Out-Null
+	G $author commit -q -m 'tools published' | Out-Null
+	G $author push -q origin main | Out-Null
+	$gameBefore = G $fresh rev-parse HEAD
+	G $fresh fetch -q origin | Out-Null
+	$late = Get-ToolsStatus | Where-Object Path -eq 'addons/settings_menu'
+	Check ($late.State -eq 'behind') "published tool not fetched yet: behind"
+	Check ($late.Expected -eq (G $addonAuthor rev-parse HEAD)) "expected = commit recorded on GitHub"
+	Check (Update-Addons) "add-ons only update succeeds"
+	Check ((G (Join-Path $fresh 'addons\settings_menu') rev-parse HEAD) -eq (G $addonAuthor rev-parse HEAD)) "add-on moved to the published commit"
+	Check ((G $fresh rev-parse HEAD) -eq $gameBefore) "project itself not touched"
+	Check ((Get-ToolsStatus | Where-Object Path -eq 'addons/settings_menu').State -eq 'ok') "then ok"
+	$sub = Join-Path $fresh 'addons\settings_menu'
+	G $sub checkout -q -b dev-robododo | Out-Null
+	Commit $sub 'plugin.cfg' '[plugin] work in progress'
+	$work = G $sub rev-parse HEAD
+	Check ((Get-ToolsStatus | Where-Object Path -eq 'addons/settings_menu').State -eq 'dev') "add-on on a branch of its own: dev"
+	Update-Addons | Out-Null
+	Check ((G $sub rev-parse HEAD) -eq $work) "add-on being worked on left alone"
+	G $fresh submodule deinit -q -f 'addons/settings_menu' | Out-Null
+	Check ((Get-ToolsStatus | Where-Object Path -eq 'addons/settings_menu').State -eq 'missing') "removed add-on: missing"
+	Check (Update-Addons) "missing add-on installed by add-ons only"
+	Check ((G $sub rev-parse HEAD) -eq (G $addonAuthor rev-parse HEAD)) "it is back on the expected commit"
+
+	Write-Host "`n-- Godot plugin enabled in project.godot"
+	$godot = Join-Path $temp 'project.godot'
+	[IO.File]::WriteAllText($godot, "config_version=5`n`n[application]`n`nconfig/name=`"Game`"`n")
+	Check (Enable-ToolsCheck $godot) "section added"
+	Check ([IO.File]::ReadAllText($godot) -match '(?m)^enabled=PackedStringArray\("res://addons/tools_check/plugin.cfg"\)$') "plugin listed"
+	Check (-not (Enable-ToolsCheck $godot)) "second time: unchanged"
+	[IO.File]::WriteAllText($godot, "[editor_plugins]`n`nenabled=PackedStringArray(`"res://addons/a/plugin.cfg`")`n`n[input]`n")
+	Enable-ToolsCheck $godot | Out-Null
+	$text = [IO.File]::ReadAllText($godot)
+	Check ($text -match 'PackedStringArray\("res://addons/a/plugin.cfg", "res://addons/tools_check/plugin.cfg"\)') "added to the existing list"
+	Check ($text.EndsWith("[input]`n")) "rest of the file kept"
+	[IO.File]::WriteAllText($godot, "[editor_plugins]`r`n`r`nenabled=PackedStringArray()`r`n")
+	Enable-ToolsCheck $godot | Out-Null
+	Check ([IO.File]::ReadAllText($godot) -eq "[editor_plugins]`r`n`r`nenabled=PackedStringArray(`"res://addons/tools_check/plugin.cfg`")`r`n") "empty list, CRLF kept"
+	$master = Split-Path -Parent (Split-Path -Parent $tool)
+	$game = Join-Path $temp 'game'
+	$notGodot = Join-Path $temp 'not_godot'
+	New-Item -ItemType Directory -Path $game, $notGodot | Out-Null
+	[IO.File]::WriteAllText((Join-Path $game 'project.godot'), "config_version=5`n")
+	Check (Install-ToolsCheck $master $game) "plugin installed in a project"
+	Check ((Test-Path (Join-Path $game 'addons\tools_check\plugin.cfg')) -and (Test-Path (Join-Path $game 'addons\tools_check\tools_check.gd'))) "plugin files copied"
+	Check ([IO.File]::ReadAllText((Join-Path $game 'project.godot')).Contains('res://addons/tools_check/plugin.cfg')) "plugin enabled"
+	Check (-not (Install-ToolsCheck $master $notGodot)) "not a Godot project: left alone"
 
 	Write-Host "`n-- folder without git (downloaded ZIP)"
 	$zip = Join-Path $temp 'zip'

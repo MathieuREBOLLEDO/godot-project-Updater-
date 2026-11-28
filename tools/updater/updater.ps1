@@ -23,6 +23,7 @@ $script:Here = $PSScriptRoot
 . (Join-Path $Here 'git_run.ps1')
 . (Join-Path $Here 'git_steps.ps1')
 . (Join-Path $Here 'self_update.ps1')
+. (Join-Path $Here 'godot_plugin.ps1')
 
 $script:Config = Read-UpdaterConfig
 $script:Lang = $script:Config.language

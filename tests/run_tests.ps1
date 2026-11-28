@@ -181,6 +181,31 @@ try {
 	Check (Update-Addons) "missing add-on installed by add-ons only"
 	Check ((G $sub rev-parse HEAD) -eq (G $addonAuthor rev-parse HEAD)) "it is back on the expected commit"
 
+	Write-Host "`n-- plugins Godot switched off while their add-on was missing"
+	# Un clone sans sous-modules ouvert dans Godot : Godot retire de
+	# project.godot les plugins introuvables. Une fois l'add-on installé, ils
+	# reviennent ; un plugin désactivé à la main d'un add-on présent reste off.
+	New-Item -ItemType Directory -Path (Join-Path $author 'addons\mine') -Force | Out-Null
+	[IO.File]::WriteAllText((Join-Path $author 'addons\mine\plugin.cfg'), '[plugin]')
+	G $author add 'addons/mine/plugin.cfg' | Out-Null
+	Commit $author 'project.godot' "[editor_plugins]`n`nenabled=PackedStringArray(`"res://addons/mine/plugin.cfg`", `"res://addons/settings_menu/plugin.cfg`")`n"
+	G $author push -q origin main | Out-Null
+	Run-Update $fresh | Out-Null
+	G $fresh submodule deinit -q -f 'addons/settings_menu' | Out-Null
+	$godotFile = Join-Path $fresh 'project.godot'
+	[IO.File]::WriteAllText($godotFile, "[editor_plugins]`n`nenabled=PackedStringArray()`n")
+	$script:Logged.Clear()
+	Check (Update-Addons) "missing add-on installed"
+	$enabled = Get-EnabledPlugins ([IO.File]::ReadAllText($godotFile))
+	Check ($enabled -contains 'res://addons/settings_menu/plugin.cfg') "its plugin turned back on"
+	Check (-not ($enabled -contains 'res://addons/mine/plugin.cfg')) "plugin of an add-on that was there: left off"
+	Check (($script:Logged | Where-Object { $_ -like 'good|*settings_menu/plugin.cfg*' }).Count -eq 1) "reported"
+	Check ((Restore-AddonPlugins @('addons/settings_menu')).Count -eq 0) "second time: nothing to do"
+	[IO.File]::WriteAllText($godotFile, "[editor_plugins]`n`nenabled=PackedStringArray(`"res://addons/mine/plugin.cfg`")`n")
+	Restore-AddonPlugins @('addons/settings_menu') | Out-Null
+	Check (-not (G $fresh status --porcelain -- project.godot)) "all back: project.godot as in git (same order)"
+	G $fresh checkout -q -- project.godot | Out-Null
+
 	Write-Host "`n-- Godot plugin enabled in project.godot"
 	$godot = Join-Path $temp 'project.godot'
 	[IO.File]::WriteAllText($godot, "config_version=5`n`n[application]`n`nconfig/name=`"Game`"`n")

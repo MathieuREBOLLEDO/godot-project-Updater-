@@ -5,6 +5,11 @@ extends EditorPlugin
 ## (tools/updater/updater.ps1 -Check) where each add-on stands, in the background: Godot opens normally either way.
 ## When an add-on is behind or missing, a warning button shows in the editor's toolbar; it opens the list and an
 ## "Update add-ons" button that runs UpdateProject.bat addons (only the add-ons move, the project is not touched).
+## At the first check of a session, the list also pops up by itself: "Later" keeps the current versions.
+## A missing add-on (a clone without its submodules) cannot be worked without: it is installed right away, with
+## nothing to lose. Once the update is done (seen when Godot gets the focus back), the plugins Godot switched off
+## while their add-on was missing are taken back from project.godot (the updater turns them back on there), and a
+## "Restart Godot" button loads everything.
 ## An add-on on a branch of its own (a tool being worked on) is never reported.
 ## Settings in tools/updater/updater.cfg: tools_check (false turns it off), tools_check_recheck_seconds, language.
 ## Installed and kept up to date by Project Updater (install.ps1, self-update): do not edit the copy in a project.
@@ -25,8 +30,13 @@ const TEXTS: Dictionary = {
 		"missing": "%s: not installed",
 		"update": "Update add-ons",
 		"later": "Later",
-		"launched": "The update runs in its own window. Restart Godot once it says Done.",
+		"launched": "The update runs in its own window. Come back here once it says Done.",
 		"warning": "Tools out of date: %s. Toolbar button \"Tools out of date\" to update the add-ons.",
+		"missing_title": "Add-ons missing",
+		"missing_intro": "This project needs add-ons that are not installed (a clone without its submodules). They are being installed in their own window; come back here once it says Done.",
+		"ready_title": "Add-ons ready",
+		"ready": "The add-ons are up to date. Restart Godot to load them (errors shown before the restart came from the missing add-ons).",
+		"restart": "Restart Godot",
 	},
 	"fr": {
 		"button": "Outils pas à jour (%d)",
@@ -37,8 +47,13 @@ const TEXTS: Dictionary = {
 		"missing": "%s : pas installé",
 		"update": "Mettre les add-ons à jour",
 		"later": "Plus tard",
-		"launched": "La mise à jour tourne dans sa propre fenêtre. Relance Godot quand elle affiche Terminé.",
+		"launched": "La mise à jour tourne dans sa propre fenêtre. Reviens ici quand elle affiche Terminé.",
 		"warning": "Outils pas à jour : %s. Bouton « Outils pas à jour » de la barre d'outils pour mettre les add-ons à jour.",
+		"missing_title": "Add-ons manquants",
+		"missing_intro": "Ce projet a besoin d'add-ons qui ne sont pas installés (un clone sans ses sous-modules). Ils s'installent dans leur propre fenêtre ; reviens ici quand elle affiche Terminé.",
+		"ready_title": "Add-ons prêts",
+		"ready": "Les add-ons sont à jour. Relance Godot pour les charger (les erreurs d'avant la relance venaient des add-ons manquants).",
+		"restart": "Relancer Godot",
 	},
 }
 
@@ -49,6 +64,11 @@ var _dialog: AcceptDialog
 var _late: Array[Dictionary] = []
 var _last_check_ms: int = -1
 var _check_on_focus: bool = false
+## First answer of the session: the list pops up by itself (once).
+var _first_check: bool = true
+## The update window was opened from here: the next clean check offers the restart.
+var _update_launched: bool = false
+var _restart_offered: bool = false
 
 
 func _enter_tree() -> void:
@@ -71,7 +91,7 @@ func _enter_tree() -> void:
 	_dialog.title = _t("title")
 	_dialog.ok_button_text = _t("update")
 	_dialog.add_cancel_button(_t("later"))
-	_dialog.confirmed.connect(_launch_update)
+	_dialog.confirmed.connect(_on_dialog_confirmed)
 	EditorInterface.get_base_control().add_child(_dialog)
 	_start_check()
 
@@ -132,18 +152,48 @@ func _on_checked(code: int, text: String) -> void:
 		for tool: Dictionary in _late:
 			names.append(str(tool.path).get_file())
 		push_warning(_t("warning") % ", ".join(names))
+	var first: bool = _first_check
+	_first_check = false
+	if _late.is_empty():
+		if _update_launched and not _restart_offered:
+			_offer_restart()
+		return
+	var missing: bool = _late.any(func(tool: Dictionary) -> bool: return tool.state == "missing")
+	if missing and not _update_launched:
+		_launch_update()
+		_show_list("missing_title", "missing_intro")
+		_dialog.get_ok_button().disabled = true
+	elif first:
+		_show_dialog()
 
 
 func _show_dialog() -> void:
-	var lines: PackedStringArray = [_t("intro"), ""]
+	_restart_offered = false
+	_show_list("title", "intro")
+	_dialog.get_ok_button().text = _t("update")
+	_dialog.get_ok_button().disabled = false
+
+
+func _show_list(title_key: String, intro_key: String) -> void:
+	var lines: PackedStringArray = [_t(intro_key), ""]
 	for tool: Dictionary in _late:
 		if tool.state == "missing":
 			lines.append(_t("missing") % tool.path)
 		else:
 			lines.append(_t("behind") % [tool.path, str(tool.actual).left(7), str(tool.expected).left(7)])
+	_dialog.title = _t(title_key)
 	_dialog.dialog_text = "\n".join(lines)
-	_dialog.get_ok_button().disabled = false
 	_dialog.popup_centered()
+
+
+func _on_dialog_confirmed() -> void:
+	if _restart_offered:
+		EditorInterface.restart_editor(false)
+		return
+	_launch_update()
+	_dialog.dialog_text = _t("launched")
+	_dialog.get_ok_button().disabled = true
+	_dialog.popup_centered.call_deferred()
 
 
 ## UpdateProject.bat addons, in a console window of its own: the log stays visible, Godot keeps running.
@@ -152,10 +202,29 @@ func _launch_update() -> void:
 	if not FileAccess.file_exists(BATCH):
 		return
 	OS.create_process("cmd.exe", ["/c", batch, "addons"], true)
+	_update_launched = true
 	_check_on_focus = true
-	_dialog.dialog_text = _t("launched")
-	_dialog.get_ok_button().disabled = true
-	_dialog.popup_centered.call_deferred()
+
+
+## Godot removed from its settings the plugins whose add-on was missing; the updater put them back in
+## project.godot. Taking that list back in memory keeps a later save of the settings from switching them off again.
+func _offer_restart() -> void:
+	_restart_offered = true
+	var on_disk: PackedStringArray = _enabled_plugins_on_disk()
+	if not on_disk.is_empty():
+		ProjectSettings.set_setting("editor_plugins/enabled", on_disk)
+	_dialog.title = _t("ready_title")
+	_dialog.dialog_text = _t("ready")
+	_dialog.get_ok_button().text = _t("restart")
+	_dialog.get_ok_button().disabled = false
+	_dialog.popup_centered()
+
+
+func _enabled_plugins_on_disk() -> PackedStringArray:
+	var config := ConfigFile.new()
+	if config.load("res://project.godot") != OK:
+		return PackedStringArray()
+	return PackedStringArray(config.get_value("editor_plugins", "enabled", PackedStringArray()))
 
 
 func _read_settings() -> Dictionary:

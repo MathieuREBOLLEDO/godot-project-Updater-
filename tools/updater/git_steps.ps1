@@ -147,6 +147,12 @@ function Update-Submodules {
         if ($result.Code -eq 0) { & $script:Log 'good' (T 'msg_sub_init' $path) }
     }
     if ($result.Code -ne 0) { & $script:Log 'bad' (T 'msg_failed' (T 'err_submodules')) }
+    Restore-Plugins $todo
+}
+
+# Plugins Godot switched off while their add-on was missing: back on.
+function Restore-Plugins([string[]]$Paths) {
+    foreach ($entry in Restore-AddonPlugins $Paths) { & $script:Log 'good' (T 'msg_plugin_restored' $entry) }
 }
 
 # The commit each add-on (submodule) should be on: the one recorded in the
@@ -195,6 +201,7 @@ function Update-Addons {
     & $script:Log 'step' (T 'step_addons')
     Invoke-Git @('submodule', 'sync', '--recursive') -Quiet | Out-Null
     $ok = $true
+    $moved = @()
     foreach ($tool in Get-ToolsStatus) {
         switch ($tool.State) {
             'ok' { & $script:Log 'good' (T 'msg_sub_ok' $tool.Path) }
@@ -210,6 +217,7 @@ function Update-Addons {
                 if ((Invoke-Git @('-C', $tool.Path, 'checkout', '-q', '--detach', $tool.Expected)).Code -eq 0) {
                     & $script:Log 'good' (T 'msg_addon_updated' $tool.Path $tool.Expected.Substring(0, 7))
                     Invoke-Git @('-C', $tool.Path, 'submodule', 'update', '--init', '--recursive') -Quiet | Out-Null
+                    $moved += $tool.Path
                 } else {
                     & $script:Log 'bad' (T 'msg_addon_blocked' $tool.Path)
                     $ok = $false
@@ -217,6 +225,7 @@ function Update-Addons {
             }
         }
     }
+    Restore-Plugins $moved
     & $script:Log 'good' (T 'msg_addons_done')
     return $ok
 }

@@ -11,7 +11,9 @@ param(
     [switch]$Check,
     # UpdateProject.bat addons: only the add-ons go on the commits the project
     # expects on GitHub, the project itself is not touched.
-    [switch]$AddonsOnly
+    [switch]$AddonsOnly,
+    # Console launched by the Godot plugin: waits for a key at the end so the log stays readable.
+    [switch]$Pause
 )
 
 $ErrorActionPreference = 'Stop'
@@ -45,6 +47,7 @@ if ($script:Git -and -not $UpdatedTo -and $script:Config.auto_update -ne 'false'
         $relaunch = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath,
             '-Root', $script:Root, '-UpdatedTo', $new)
         if ($AddonsOnly) { $relaunch += '-AddonsOnly' }
+        if ($Pause) { $relaunch += '-Pause' }
         if ($NoWindow -or $AddonsOnly) {
             & powershell @relaunch -NoWindow
             exit $LASTEXITCODE
@@ -62,13 +65,21 @@ if ($NoWindow -or $AddonsOnly) {
         $colors = @{ step = 'Cyan'; good = 'Green'; bad = 'Red'; info = 'Gray'; raw = 'DarkGray' }
         Write-Host $text -ForegroundColor $colors[$kind]
     }
-    if (-not $script:Git) { & $script:Log 'bad' (T 'err_no_git'); exit 1 }
-    if ($UpdatedTo) { & $script:Log 'good' (T 'msg_tool_updated' $UpdatedTo) }
-    if ($AddonsOnly) {
-        if (-not (Test-Repo)) { & $script:Log 'bad' (T 'err_no_remote'); exit 1 }
-        if (Update-Addons) { exit 0 } else { exit 1 }
+    $ok = $false
+    if (-not $script:Git) { & $script:Log 'bad' (T 'err_no_git') }
+    else {
+        if ($UpdatedTo) { & $script:Log 'good' (T 'msg_tool_updated' $UpdatedTo) }
+        if ($AddonsOnly) {
+            if (Test-Repo) { $ok = Update-Addons } else { & $script:Log 'bad' (T 'err_no_remote') }
+        } else {
+            $ok = Update-Project (Get-RemoteUrl)
+        }
     }
-    $ok = Update-Project (Get-RemoteUrl)
+    if ($Pause) {
+        Write-Host ''
+        Write-Host (T 'msg_press_key') -ForegroundColor Gray
+        try { [void][Console]::ReadKey($true) } catch { }
+    }
     if ($ok) { exit 0 } else { exit 1 }
 }
 

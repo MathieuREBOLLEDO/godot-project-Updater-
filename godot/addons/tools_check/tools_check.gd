@@ -16,7 +16,6 @@ extends EditorPlugin
 
 const UPDATER := "res://tools/updater/updater.ps1"
 const CONFIG := "res://tools/updater/updater.cfg"
-const BATCH := "res://UpdateProject.bat"
 const DEFAULT_RECHECK_SECONDS := 300
 
 ## Interface texts. English is the reference: a missing key falls back to it. Language: updater.cfg "language".
@@ -93,6 +92,14 @@ func _enter_tree() -> void:
 	_dialog.add_cancel_button(_t("later"))
 	_dialog.confirmed.connect(_on_dialog_confirmed)
 	EditorInterface.get_base_control().add_child(_dialog)
+	# Empty add-on folders (a clone without its submodules, a ZIP from GitHub): seen right away, without git.
+	var empty: Array[Dictionary] = _empty_addons()
+	if not empty.is_empty():
+		_late = empty
+		_update_button()
+		_launch_update()
+		_show_list("missing_title", "missing_intro")
+		_dialog.get_ok_button().disabled = true
 	_start_check()
 
 
@@ -144,10 +151,11 @@ func _on_checked(code: int, text: String) -> void:
 		var parts: PackedStringArray = line.strip_edges().split("|")
 		if parts.size() == 5 and parts[0] == "tool" and (parts[2] == "behind" or parts[2] == "missing"):
 			_late.append({"path": parts[1], "state": parts[2], "actual": parts[3], "expected": parts[4]})
-	var was_visible: bool = _button.visible
-	_button.visible = not _late.is_empty()
-	_button.text = _t("button") % _late.size()
-	if _button.visible and not was_visible:
+	# Without git (ZIP) the check says nothing: the empty folders still count.
+	for tool: Dictionary in _empty_addons():
+		if not _late.any(func(known: Dictionary) -> bool: return known.path == tool.path):
+			_late.append(tool)
+	if _update_button():
 		var names: PackedStringArray = []
 		for tool: Dictionary in _late:
 			names.append(str(tool.path).get_file())
@@ -163,8 +171,32 @@ func _on_checked(code: int, text: String) -> void:
 		_launch_update()
 		_show_list("missing_title", "missing_intro")
 		_dialog.get_ok_button().disabled = true
-	elif first:
+	elif first and not _update_launched:
 		_show_dialog()
+
+
+## Shows the toolbar button when something is late. True when it just appeared.
+func _update_button() -> bool:
+	var was_visible: bool = _button.visible
+	_button.visible = not _late.is_empty()
+	_button.text = _t("button") % _late.size()
+	return _button.visible and not was_visible
+
+
+## The submodules of .gitmodules whose folder is empty or absent.
+func _empty_addons() -> Array[Dictionary]:
+	var found: Array[Dictionary] = []
+	if not FileAccess.file_exists("res://.gitmodules"):
+		return found
+	for line: String in FileAccess.get_file_as_string("res://.gitmodules").split("\n", false):
+		var at: int = line.find("=")
+		if at < 0 or line.left(at).strip_edges() != "path":
+			continue
+		var path: String = line.substr(at + 1).strip_edges()
+		var dir: DirAccess = DirAccess.open("res://" + path)
+		if dir == null or (dir.get_files().is_empty() and dir.get_directories().is_empty()):
+			found.append({"path": path, "state": "missing", "actual": "", "expected": ""})
+	return found
 
 
 func _show_dialog() -> void:
@@ -196,12 +228,13 @@ func _on_dialog_confirmed() -> void:
 	_dialog.popup_centered.call_deferred()
 
 
-## UpdateProject.bat addons, in a console window of its own: the log stays visible, Godot keeps running.
+## Project Updater in a console window of its own (the log stays visible, Godot keeps running): the add-ons only, or,
+## in a folder without git (ZIP from GitHub), the whole update that links it to GitHub and installs the add-ons.
+## PowerShell directly, not cmd /c UpdateProject.bat: cmd breaks a path with spaces and parentheses.
 func _launch_update() -> void:
-	var batch: String = ProjectSettings.globalize_path(BATCH)
-	if not FileAccess.file_exists(BATCH):
-		return
-	OS.create_process("cmd.exe", ["/c", batch, "addons"], true)
+	var mode: String = "-AddonsOnly" if DirAccess.dir_exists_absolute(ProjectSettings.globalize_path("res://.git")) else "-NoWindow"
+	OS.create_process("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ProjectSettings.globalize_path(UPDATER),
+		"-Root", ProjectSettings.globalize_path("res://"), mode, "-Pause"], true)
 	_update_launched = true
 	_check_on_focus = true
 

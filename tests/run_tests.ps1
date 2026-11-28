@@ -184,7 +184,7 @@ try {
 	Write-Host "`n-- plugins Godot switched off while their add-on was missing"
 	# Un clone sans sous-modules ouvert dans Godot : Godot retire de
 	# project.godot les plugins introuvables. Une fois l'add-on installé, ils
-	# reviennent ; un plugin désactivé à la main d'un add-on présent reste off.
+	# reviennent, avec ceux du projet qui en dépendaient (map_editor).
 	New-Item -ItemType Directory -Path (Join-Path $author 'addons\mine') -Force | Out-Null
 	[IO.File]::WriteAllText((Join-Path $author 'addons\mine\plugin.cfg'), '[plugin]')
 	G $author add 'addons/mine/plugin.cfg' | Out-Null
@@ -198,9 +198,13 @@ try {
 	Check (Update-Addons) "missing add-on installed"
 	$enabled = Get-EnabledPlugins ([IO.File]::ReadAllText($godotFile))
 	Check ($enabled -contains 'res://addons/settings_menu/plugin.cfg') "its plugin turned back on"
-	Check (-not ($enabled -contains 'res://addons/mine/plugin.cfg')) "plugin of an add-on that was there: left off"
+	Check ($enabled -contains 'res://addons/mine/plugin.cfg') "plugin of the project that needed it: back on too"
 	Check (($script:Logged | Where-Object { $_ -like 'good|*settings_menu/plugin.cfg*' }).Count -eq 1) "reported"
 	Check ((Restore-AddonPlugins @('addons/settings_menu')).Count -eq 0) "second time: nothing to do"
+	Check (-not (G $fresh status --porcelain -- project.godot)) "project.godot as in git (same order)"
+	[IO.File]::WriteAllText($godotFile, "[editor_plugins]`n`nenabled=PackedStringArray()`n")
+	Check ((Restore-AddonPlugins @()).Count -eq 0) "nothing installed: nothing touched"
+	G $fresh checkout -q -- project.godot | Out-Null
 	[IO.File]::WriteAllText($godotFile, "[editor_plugins]`n`nenabled=PackedStringArray(`"res://addons/mine/plugin.cfg`")`n")
 	Restore-AddonPlugins @('addons/settings_menu') | Out-Null
 	Check (-not (G $fresh status --porcelain -- project.godot)) "all back: project.godot as in git (same order)"

@@ -52,6 +52,7 @@ $script:Strings = @{
         msg_addon_updated  = '{0} updated to {1}'
         msg_addon_blocked  = '{0} not updated: local changes in the add-on are in the way'
         msg_addons_done    = 'Done: restart Godot to load the updated add-ons.'
+        msg_press_key      = 'Press a key to close this window, then go back to Godot.'
         msg_plugin_restored = 'Plugin {0} turned back on (Godot had turned it off while its add-on was missing)'
     }
     fr = @{
@@ -103,6 +104,7 @@ $script:Strings = @{
         msg_addon_updated  = '{0} mis à jour en {1}'
         msg_addon_blocked  = "{0} pas mis à jour : des changements locaux dans l'add-on bloquent"
         msg_addons_done    = 'Terminé : relance Godot pour charger les add-ons mis à jour.'
+        msg_press_key      = 'Appuie sur une touche pour fermer cette fenêtre, puis reviens dans Godot.'
         msg_plugin_restored = "Plugin {0} réactivé (Godot l'avait désactivé tant que son add-on manquait)"
     }
 }

@@ -19,9 +19,10 @@ function Get-EnabledPlugins([string]$text) {
 }
 
 # When Godot opens a project whose add-on is missing (a clone without its
-# submodules), it removes that add-on's plugin from project.godot. Once the
-# add-ons in $Paths are installed, their plugins the project enables in git
-# (HEAD) and that are now on disk go back in. Returns the entries put back.
+# submodules), it removes that add-on's plugin from project.godot, and also the
+# plugins of the project that need it (map_editor needs level_tools). Once the
+# add-ons in $Paths are installed, every plugin the project enables in git
+# (HEAD) and that is on disk goes back in. Returns the entries put back.
 function Restore-AddonPlugins([string[]]$Paths) {
     $file = Join-Path $script:Root 'project.godot'
     if (-not $Paths -or -not (Test-Path $file)) { return @() }
@@ -32,8 +33,7 @@ function Restore-AddonPlugins([string[]]$Paths) {
     foreach ($entry in Get-EnabledPlugins $committed.Out) {
         if ($now -contains $entry) { continue }
         $local = Join-Path $script:Root ($entry -replace '^res://', '' -replace '/', '\')
-        $inPaths = $Paths | Where-Object { $entry.StartsWith("res://$($_ -replace '\\', '/')/") }
-        if (-not $inPaths -or -not (Test-Path $local)) { continue }
+        if (-not (Test-Path $local)) { continue }
         if (Add-EnabledPlugin $file $entry) { $restored += $entry }
     }
     if ($restored) {
